@@ -28,4 +28,9 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('Product', productSchema);
+const productCollection = process.env.INVENTORY_PRODUCT_COLLECTION || 'products';
+if (!['products', 'inventory_products'].includes(productCollection)) {
+  throw new Error('Use products or inventory_products for INVENTORY_PRODUCT_COLLECTION.');
+}
+
+module.exports = mongoose.model('Product', productSchema, productCollection);

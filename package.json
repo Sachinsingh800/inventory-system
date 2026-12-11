@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
-    "test": "node --test"
+    "start:packing": "node packing-server.js",
+    "test": "node --test",
+    "packing:device": "node scripts/packing-device.js"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +23,7 @@
     "mongoose": "^9.7.4",
     "morgan": "^1.11.0",
     "multer": "^2.2.0",
+    "qrcode": "^1.5.4",
     "uuid": "^14.0.1",
     "zod": "^4.4.3"
   },

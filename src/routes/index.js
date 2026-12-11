@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const auth = require('../middlewares/auth.middleware');
 const authRoutes = require('./auth.routes');
 const categoryRoutes = require('./category.routes');
 const productRoutes = require('./product.routes');
@@ -24,6 +25,8 @@ router.use('/dashboard', dashboardRoutes);
 router.use('/packing', packingRoutes);
 router.use('/product-designs', productDesignRoutes);
 router.use("/images", imageRoutes);
+
+router.get('/desktop-access', auth(['ADMIN']), (_req, res) => res.status(204).end());
 
 router.get('/health', (req, res) => {
   res.json({ status: 'ok' });

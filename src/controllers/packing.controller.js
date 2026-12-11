@@ -11,9 +11,9 @@ const {
 // body: { code }
 const lookupBarcode = async (req, res) => {
   try {
-    const { code } = req.body;
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
 
-    if (!code) {
+    if (!code || code.length > 200) {
       return res.status(400).json({ message: 'Barcode code is required' });
     }
 
@@ -27,11 +27,11 @@ const lookupBarcode = async (req, res) => {
     const designCode = barcode.designCode;
 
     // Optionally, also show current printed inventory quantity for that design
-    const printedInv = await Inventory.findOne({
-      productId: barcode.productId._id || barcode.productId,
+    const printedInv = product ? await Inventory.findOne({
+      productId: product._id,
       type: 'PRINTED',
       designCode,
-    });
+    }) : null;
 
     return res.json({
       barcode: {
@@ -67,9 +67,9 @@ const lookupBarcode = async (req, res) => {
 const scanBarcode = async (req, res) => {
   let session;
   try {
-    const code = String(req.body.code || '').trim();
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
 
-    if (!code) {
+    if (!code || code.length > 200) {
       return res.status(400).json({ message: 'Barcode code is required' });
     }
 

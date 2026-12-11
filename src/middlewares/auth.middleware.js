@@ -1,9 +1,24 @@
 const jwt = require('jsonwebtoken');
+const { createHash, timingSafeEqual } = require('node:crypto');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev_secret';
 
 const auth = (allowedRoles = []) => {
   return (req, res, next) => {
+    const serviceKey = req.get('x-inventory-service-key');
+    if (serviceKey !== undefined) {
+      const configuredHash = process.env.INVENTORY_SERVICE_KEY_SHA256 || '';
+      if (!/^[a-f0-9]{64}$/i.test(configuredHash) || !/^[a-f0-9]{64}$/i.test(serviceKey) ||
+          !timingSafeEqual(createHash('sha256').update(serviceKey).digest(), Buffer.from(configuredHash, 'hex'))) {
+        return res.status(401).json({ message: 'Inventory connection was not recognized' });
+      }
+      if (allowedRoles.length && !allowedRoles.includes('ADMIN')) {
+        return res.status(403).json({ message: 'Forbidden: insufficient role' });
+      }
+      req.user = { role: 'ADMIN' };
+      return next();
+    }
+
     const authHeader = req.headers.authorization || '';
 
     if (!authHeader.startsWith('Bearer ')) {

@@ -3,6 +3,7 @@
 const mongoose = require("mongoose");
 
 const Inventory = require("../models/Inventory");
+const Product = require("../models/Product");
 const ProductDesign = require("../models/ProductDesign");
 const Barcode = require("../models/Barcode");
 const { addPrintedStock } = require("../services/inventory.service");
@@ -808,7 +809,7 @@ const getLowStockInventory = async (
         // ------------------------------------------------------
         {
           $lookup: {
-            from: "products",
+            from: Product.collection.name,
 
             localField: "productId",
 
