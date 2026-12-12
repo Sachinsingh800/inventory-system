@@ -2,8 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const mongoose = require('mongoose');
+const jwt = require('jsonwebtoken');
 const Barcode = require('../src/models/Barcode');
 const Inventory = require('../src/models/Inventory');
+const ProductDesign = require('../src/models/ProductDesign');
 const PackingDevice = require('../src/models/PackingDevice');
 const packing = require('../src/routes/packing.routes');
 const { createInvite, assertSharedDatabase } = require('../src/services/packing-devices');
@@ -18,8 +20,9 @@ test('a setup QR pairs once and only a paired phone can pack a label', async (t)
   process.env.MOBILE_PACKING_ENABLED = '1';
   t.after(() => delete process.env.MOBILE_PACKING_ENABLED);
   let device;
+  const fixtureId = new mongoose.Types.ObjectId().toString();
   t.mock.method(PackingDevice, 'create', async (value) => {
-    device = { ...value, id: 'fixture-device' };
+    device = { ...value, id: fixtureId };
     return device;
   });
   t.mock.method(PackingDevice, 'findOneAndUpdate', async (query, update) => {
@@ -33,6 +36,9 @@ test('a setup QR pairs once and only a paired phone can pack a label', async (t)
   t.mock.method(PackingDevice, 'exists', async (query) => (
     device?.tokenHash === query.tokenHash
   ));
+  t.mock.method(PackingDevice, 'findById', (id) => ({
+    lean: async () => id === fixtureId ? device : null,
+  }));
 
   const item = { _id: 'barcode-fixture', code: 'PR-168-5C36C750C1', productId: 'product-fixture', designCode: '168', status: 'AVAILABLE' };
   let quantity = 1;
@@ -41,6 +47,10 @@ test('a setup QR pairs once and only a paired phone can pack a label', async (t)
     populate: async () => ({ ...item, productId: product }),
   }));
   t.mock.method(Inventory, 'findOne', async () => ({ quantity, minThreshold: 0 }));
+  t.mock.method(ProductDesign, 'findOne', (filter) => {
+    assert.deepEqual(filter, { productId: product._id, designCode: item.designCode });
+    return { lean: async () => ({ designUrl: 'https://ik.imagekit.io/fixtures/iphone-case.png' }) };
+  });
   t.mock.method(mongoose, 'startSession', async () => ({
     withTransaction: async (callback) => {
       const previousStatus = item.status;
@@ -75,8 +85,9 @@ test('a setup QR pairs once and only a paired phone can pack a label', async (t)
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
   t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port + '/api/packing/';
   const post = (path, body, token) => fetch(
-    'http://127.0.0.1:' + server.address().port + '/api/packing/' + path,
+    origin + path,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
@@ -85,17 +96,25 @@ test('a setup QR pairs once and only a paired phone can pack a label', async (t)
   );
   const barcode = { code: item.code };
   assert.equal((await post('scan', barcode)).status, 401);
-  const { qr } = await createInvite('Fixture phone');
+  const { id, qr } = await createInvite('Fixture phone');
   const invite = qr.slice('margyn-packing:'.length);
+  const statusUrl = origin + 'devices/' + id + '/status';
+  const staffToken = jwt.sign({ role: 'ADMIN' }, process.env.JWT_SECRET || 'dev_secret');
+  const readStatus = () => fetch(statusUrl, { headers: { Authorization: 'Bearer ' + staffToken } });
+  assert.equal((await fetch(statusUrl)).status, 401);
+  assert.deepEqual(await (await readStatus()).json(), { status: 'pending' });
   assert.notEqual(device.inviteHash, invite);
   const pair = await post('pair', { invite });
   assert.equal(pair.status, 200);
   const { token } = await pair.json();
+  assert.deepEqual(await (await readStatus()).json(), { status: 'paired' });
   assert.notEqual(device.tokenHash, token);
   assert.equal((await post('pair', { invite })).status, 401);
   assert.equal((await post('lookup', { code: { $ne: '' } }, token)).status, 400);
   const lookup = await post('lookup', barcode, token);
-  assert.equal((await lookup.json()).product.name, 'iPhone case');
+  const match = (await lookup.json()).product;
+  assert.equal(match.name, 'iPhone case');
+  assert.equal(match.imageUrl, 'https://ik.imagekit.io/fixtures/iphone-case.png');
   assert.equal(quantity, 1);
   const pack = await post('scan', barcode, token);
   assert.equal(pack.status, 200);

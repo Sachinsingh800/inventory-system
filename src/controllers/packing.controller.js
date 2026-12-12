@@ -1,7 +1,8 @@
 // controllers/packing.controller.js
 const Barcode = require('../models/Barcode');
 const Inventory = require('../models/Inventory');
-const Product = require('../models/Product'); // make sure this path is correct
+require('../models/Product');
+const ProductDesign = require('../models/ProductDesign');
 const mongoose = require('mongoose');
 const {
   calculateBarcodeGenerationCount,
@@ -27,11 +28,16 @@ const lookupBarcode = async (req, res) => {
     const designCode = barcode.designCode;
 
     // Optionally, also show current printed inventory quantity for that design
-    const printedInv = product ? await Inventory.findOne({
-      productId: product._id,
-      type: 'PRINTED',
-      designCode,
-    }) : null;
+    const [printedInv, design] = product ? await Promise.all([
+      Inventory.findOne({ productId: product._id, type: 'PRINTED', designCode }),
+      ProductDesign.findOne({ productId: product._id, designCode }, 'designUrl').lean(),
+    ]) : [null, null];
+    const image = typeof design?.designUrl === 'string' && design.designUrl.length <= 8192 && URL.canParse(design.designUrl)
+      ? new URL(design.designUrl)
+      : null;
+    const imageUrl = image?.protocol === 'https:' && !image.username && !image.password
+      ? image.href
+      : null;
 
     return res.json({
       barcode: {
@@ -46,6 +52,7 @@ const lookupBarcode = async (req, res) => {
             name: product.name,
             skuBase: product.skuBase,
             categoryId: product.categoryId,
+            imageUrl,
           }
         : null,
       printedInventory: printedInv

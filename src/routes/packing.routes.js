@@ -47,6 +47,13 @@ router.post('/devices/invite', mobileOnly, admin, async (req, res) => {
   res.status(201).json(await mobilePacking.createInvite(label));
 });
 
+router.get('/devices/:id/status', mobileOnly, admin, async (req, res) => {
+  if (!isValidObjectId(req.params.id)) return res.sendStatus(404);
+  const device = await PackingDevice.findById(req.params.id, 'pairedAt inviteExpiresAt').lean();
+  const status = device?.pairedAt ? 'paired' : device?.inviteExpiresAt > new Date() ? 'pending' : 'expired';
+  return res.json({ status });
+});
+
 router.delete('/devices/:id', mobileOnly, admin, async (req, res) => {
   if (!isValidObjectId(req.params.id)) return res.sendStatus(404);
   const { deletedCount } = await PackingDevice.deleteOne({ _id: req.params.id });
