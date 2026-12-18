@@ -24,6 +24,11 @@ function databaseStatus() {
   return connected ? { status: "ok", databaseName } : { status: "unavailable" };
 }
 
+function shipmentCollection() {
+  if (listingMongo.connection.readyState !== 1) throw new Error("Database unavailable");
+  return listingMongo.connection.db.collection("claim_shipments");
+}
+
 function inventoryRouter() {
   const router = express.Router();
   const routes = {
@@ -52,10 +57,7 @@ function listingRouter() {
   router.use("/general-products", generalProducts);
   router.use("/claim-products", claimProducts);
   router.use("/claim-shipments", createClaimShipmentsRouter({
-    getCollection() {
-      if (listingMongo.connection.readyState !== 1) throw new Error("Database unavailable");
-      return listingMongo.connection.db.collection("claim_shipments");
-    },
+    getCollection: shipmentCollection,
     findMatches: skus => findClaimProducts({ Product, Charm, GeneralProduct }, skus),
   }));
   router.use((error, _req, res, next) => {
@@ -104,6 +106,7 @@ async function start() {
   if (collections.length !== 2) throw new Error("Shared Listing and Inventory collections are required.");
 
   const { connectDB } = require("../src/config/db.js");
+  const { hasDeviceToken } = require("../src/services/packing-devices.js");
   await connectDB();
   const app = createSharedWebApp({
     packing: require("../src/routes/packing.routes.js"),
@@ -112,6 +115,14 @@ async function start() {
     listingHash: process.env.LISTING_SERVICE_KEY_SHA256,
     inventoryHash: process.env.INVENTORY_SERVICE_KEY_SHA256,
     databaseStatus,
+    hasDeviceToken,
+    findShipment: awb => shipmentCollection().findOne({ _id: awb }, {
+      projection: {
+        _id: 0, awb: 1, importedAt: 1, "items.sku": 1, "items.orderNumber": 1,
+        "items.quantity": 1, "items.status": 1, "items.name": 1, "items.product.fields": 1,
+      },
+      maxTimeMS: 5_000,
+    }),
   });
   const server = app.listen(process.env.PORT || 5000, "0.0.0.0", () => {
     console.log("Margyn shared web service ready.");
